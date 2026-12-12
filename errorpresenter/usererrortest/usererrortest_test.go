@@ -122,6 +122,11 @@ var _ = Describe("MatchUserErrorSchema", func() {
 				"attempts": 1.5}, `"attempts"`),
 	)
 
+	It("fails an empty userErrors list", func() {
+		resp := &gqlerror.Error{Message: "x", Extensions: map[string]any{"code": "A", "userErrors": []map[string]any{}}}
+		Expect(usererrortest.CheckUserErrors(schema, resp)).To(MatchError(ContainSubstring("empty")))
+	})
+
 	It("fails a response without userErrors", func() {
 		resp := &gqlerror.Error{Message: "x", Extensions: map[string]any{"code": "NOT_FOUND"}}
 		Expect(usererrortest.CheckUserErrors(schema, resp)).To(MatchError(ContainSubstring("userErrors")))
@@ -208,7 +213,8 @@ var _ = Describe("Recorder", func() {
 	It("checks what the presenter sends", func() {
 		rec := usererrortest.NewRecorder(loadSchema("", true))
 		present := errorpresenter.New(nil, errorpresenter.WithObserver(rec.Observer()))
-		present(context.Background(), &usererror.Error{Message: "Bad.", Details: submissionDetails{LineGroupID: "lg1"}})
+		resp := present(context.Background(), &usererror.Error{Message: "Bad.", Details: submissionDetails{LineGroupID: "lg1"}})
+		Expect(resp.Extensions).To(HaveKey("userErrors"))
 		Expect(rec.Failures()).To(BeEmpty())
 	})
 })

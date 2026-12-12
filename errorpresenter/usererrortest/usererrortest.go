@@ -50,6 +50,9 @@ func CheckUserErrors(schema *ast.Schema, resp *gqlerror.Error) error {
 	if err := json.Unmarshal(encoded, &entries); err != nil {
 		return fmt.Errorf("userErrors is not a list of objects: %s", encoded)
 	}
+	if len(entries) == 0 {
+		return errors.New("userErrors is empty")
+	}
 
 	var problems []string
 	for i, entry := range entries {

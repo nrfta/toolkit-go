@@ -42,6 +42,12 @@ type unencodable struct {
 
 func (unencodable) UserErrorType() string { return "SubmitOrderUserError" }
 
+// nullDetails encodes as JSON null.
+type nullDetails struct{}
+
+func (nullDetails) UserErrorType() string        { return "SubmitOrderUserError" }
+func (nullDetails) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+
 // codedAction is a Locator that also sets the top-level code.
 type codedAction struct{ actionError }
 
@@ -323,7 +329,24 @@ var _ = Describe("New, for user errors", func() {
 		})
 	})
 
+	It("sends the entry when its details encode as null", func() {
+		resp := present(mutation, &usererror.Error{Code: "A", Message: "Bad.", Details: nullDetails{}})
+		Expect(userErrors(resp)).To(Equal([]map[string]any{{
+			"__typename": "SubmitOrderUserError",
+			"field":      []string{"input"},
+			"code":       "A",
+			"message":    "Bad.",
+		}}))
+	})
+
 	Describe("an error passed without gqlgen's wrapping", func() {
+		It("never looks for gqlgen's error inside a user error's Cause", func() {
+			inner := &usererror.Error{Message: "Inner."}
+			outer := &usererror.Error{Message: "Outer.", Cause: gqlerror.WrapPath(nil, inner)}
+			resp := errorpresenter.New(rep.report)(mutation, outer)
+			Expect(resp.Message).To(Equal("Outer."))
+		})
+
 		It("is converted the same way", func() {
 			raw := errorpresenter.New(rep.report)
 			resp := raw(mutation, errors.NotFound.New("x"))

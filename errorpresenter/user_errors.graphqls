@@ -8,8 +8,9 @@ clients may branch on it.
 interface UserError {
   """
   Path to the input at fault, e.g. ["input", "sku"] or
-  ["input", "actions", "2", "updateItemQuantity", "quantity"]. Null when no
-  single input is at fault.
+  ["input", "actions", "2", "updateItemQuantity", "quantity"]. ["input"] when
+  the error is about the input as a whole rather than one field of it. Null
+  when the field takes no `input` argument and no path is known.
   """
   field: [String!]
   """

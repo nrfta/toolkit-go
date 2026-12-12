@@ -6,6 +6,8 @@ import (
 	stderrors "errors"
 	"log/slog"
 
+	"github.com/nrfta/toolkit-go/usererror"
+
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/neighborly/go-errors"
 	"github.com/nrfta/go-log"
@@ -33,11 +35,17 @@ func CodeName(code errors.ErrorCode) string {
 }
 
 // resolverError is the error a resolver returned: the one inside gqlgen's
-// *gqlerror.Error, which is nil for an error gqlgen raised itself.
+// *gqlerror.Error, which is nil for an error gqlgen raised itself. The search
+// stops at a user error, so a *gqlerror.Error in its Cause is never used.
 func resolverError(e error) error {
-	var gqlErr *gqlerror.Error
-	if stderrors.As(e, &gqlErr) {
-		return gqlErr.Unwrap()
+	for x := e; x != nil; x = stderrors.Unwrap(x) {
+		switch t := x.(type) {
+		case *gqlerror.Error:
+			return t.Unwrap()
+		case usererror.Locator, usererror.Provider:
+			// A user error decides; its Cause is never inspected.
+			return e
+		}
 	}
 	return e
 }
