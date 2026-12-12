@@ -173,6 +173,14 @@ type BasicUserError implements UserError @shareable { field: [String] code: Stri
 			To(MatchError(ContainSubstring("BasicUserError")))
 	})
 
+	It("fails a copy without @shareable", func() {
+		unshared := `
+interface UserError { field: [String!] code: String! message: String! }
+type BasicUserError implements UserError { field: [String!] code: String! message: String! }`
+		Expect(usererrortest.CheckSharedSDL(loadSchema(unshared, false))).
+			To(MatchError(ContainSubstring("@shareable")))
+	})
+
 	It("fails a schema without the types", func() {
 		schema, err := gqlparser.LoadSchema(&ast.Source{Input: "type Query { ok: Boolean }"})
 		Expect(err).NotTo(HaveOccurred())

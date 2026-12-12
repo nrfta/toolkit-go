@@ -194,3 +194,24 @@ var _ = Describe("IsUserFacing", func() {
 		Expect(usererror.IsUserFacing(&locator{err: errors.PermissionDenied.New("x")})).To(BeFalse())
 	})
 })
+
+var _ = DescribeTable("IsUserFacingCode",
+	func(code errors.ErrorCode, want bool) {
+		Expect(usererror.IsUserFacingCode(code)).To(Equal(want))
+	},
+	Entry("NotFound", errors.NotFound, true),
+	Entry("InvalidArgument", errors.InvalidArgument, true),
+	Entry("UnprocessableContent", errors.UnprocessableContent, true),
+	Entry("a domain code", errors.ErrorCode("SKU_TAKEN"), true),
+	Entry("InternalError", errors.InternalError, false),
+	Entry("Unauthenticated", errors.Unauthenticated, false),
+	Entry("PermissionDenied", errors.PermissionDenied, false),
+	Entry("Unknown", errors.Unknown, false),
+)
+
+var _ = Describe("JoinMessages", func() {
+	It("joins messages with a semicolon", func() {
+		Expect(usererror.JoinMessages([]*usererror.Error{{Message: "A."}, {Message: "B."}})).To(Equal("A.; B."))
+		Expect(usererror.JoinMessages(nil)).To(Equal(""))
+	})
+})

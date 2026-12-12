@@ -2,9 +2,11 @@ package errorpresenter
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	stderrors "errors"
-	"strings"
+	"log/slog"
+	"reflect"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/neighborly/go-errors"
@@ -17,15 +19,28 @@ const (
 	// BasicUserErrorType is the __typename of an entry without details.
 	BasicUserErrorType = "BasicUserError"
 
-	// typedCode is the top-level code of a usererror type that sets none.
-	typedCode = "INVALID_ARGUMENT"
+	// defaultTopLevelCode is the top-level code of a usererror type whose
+	// error doesn't set one with usererror.Coder.
+	defaultTopLevelCode = "INVALID_ARGUMENT"
 )
 
 // reservedKeys are the entry keys a Details value can't set.
 var reservedKeys = []string{"__typename", "field", "code", "message"}
 
-// converted is a user error ready to send.
-type converted struct {
+// IsReservedKey reports whether key is one of an entry's own keys, which a
+// usererror.Details value can't set.
+func IsReservedKey(key string) bool {
+	for _, k := range reservedKeys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// userErrorResponse is a user error's top-level code and message and its
+// entries, before rendering.
+type userErrorResponse struct {
 	code    string
 	message string
 	entries []entry
@@ -50,6 +65,11 @@ func presentUserError(ctx context.Context, e error) *gqlerror.Error {
 		}
 	}
 
+	// The base presenter sends a raw sql.ErrNoRows as NOT_FOUND; do the same.
+	if err == sql.ErrNoRows {
+		err = codedError(err)
+	}
+
 	if !usererror.IsUserFacing(err) {
 		return nil
 	}
@@ -62,7 +82,7 @@ func presentUserError(ctx context.Context, e error) *gqlerror.Error {
 
 	entries := make([]map[string]any, len(c.entries))
 	for i, en := range c.entries {
-		entries[i] = en.render(root)
+		entries[i] = en.render(ctx, root)
 	}
 
 	resp := graphql.DefaultErrorPresenter(ctx, e)
@@ -77,20 +97,20 @@ func presentUserError(ctx context.Context, e error) *gqlerror.Error {
 
 // convert turns a user-facing error into a code, a message and entries. The
 // node usererror.Find returns decides; without one, err is a plain go-errors
-// error.
-func convert(err error) converted {
+// error. The switch handles each type Find returns, so keep the two in step.
+func convert(err error) userErrorResponse {
 	node, ok := usererror.Find(err)
 	if !ok {
 		code := CodeName(errors.Code(err))
 		message := errors.DisplayMessage(err)
-		return converted{
+		return userErrorResponse{
 			code:    code,
 			message: message,
 			entries: []entry{{typename: BasicUserErrorType, code: code, message: message}},
 		}
 	}
 
-	var c converted
+	var c userErrorResponse
 	switch n := node.(type) {
 	case usererror.Locator:
 		c = convert(n.Unwrap())
@@ -100,17 +120,17 @@ func convert(err error) converted {
 		}
 	case usererror.Provider:
 		errs := n.UserErrors()
-		c = converted{code: typedCode, message: displayMessage(n, errs)}
+		c = userErrorResponse{code: defaultTopLevelCode, message: displayMessage(n, errs)}
 		for _, ue := range errs {
 			c.entries = append(c.entries, fromError(ue))
 		}
 	case *usererror.List:
-		c = converted{code: typedCode, message: n.DisplayMessage()}
+		c = userErrorResponse{code: defaultTopLevelCode, message: n.DisplayMessage()}
 		for _, ue := range n.Errs {
 			c.entries = append(c.entries, fromError(ue))
 		}
 	case *usererror.Error:
-		c = converted{code: typedCode, message: n.Message, entries: []entry{fromError(n)}}
+		c = userErrorResponse{code: defaultTopLevelCode, message: n.Message, entries: []entry{fromError(n)}}
 	}
 
 	if coder, ok := node.(usererror.Coder); ok {
@@ -127,37 +147,48 @@ func fromError(e *usererror.Error) entry {
 		path:     e.Path,
 		code:     e.Code,
 		message:  e.Message,
-		details:  e.Details,
+		details:  nonNil(e.Details),
 	}
 	if en.code == "" {
 		en.code = usererror.DefaultCode
 	}
-	if e.Details != nil {
-		en.typename = e.Details.UserErrorType()
+	if en.details != nil {
+		en.typename = en.details.UserErrorType()
 	}
 	return en
 }
 
+// nonNil returns d, or nil when d is a nil pointer, which would panic on a
+// value-receiver UserErrorType.
+func nonNil(d usererror.Details) usererror.Details {
+	if d == nil {
+		return nil
+	}
+	if v := reflect.ValueOf(d); v.Kind() == reflect.Pointer && v.IsNil() {
+		return nil
+	}
+	return d
+}
+
 // displayMessage is a Provider's own DisplayMessage, or its errors' messages
-// joined with "; ".
+// joined.
 func displayMessage(p usererror.Provider, errs []*usererror.Error) string {
 	if dm, ok := p.(interface{ DisplayMessage() string }); ok {
 		return dm.DisplayMessage()
 	}
-	messages := make([]string, len(errs))
-	for i, e := range errs {
-		messages[i] = e.Message
-	}
-	return strings.Join(messages, "; ")
+	return usererror.JoinMessages(errs)
 }
 
 // render builds the wire entry. Details keys come first, so the entry's own
-// keys win over any that collide.
-func (en entry) render(root usererror.Path) map[string]any {
+// keys win over any that collide. Details that can't be encoded as a JSON
+// object are left out and logged; the entry is still sent.
+func (en entry) render(ctx context.Context, root usererror.Path) map[string]any {
 	out := map[string]any{}
 	if en.details != nil {
-		if raw, err := json.Marshal(en.details); err == nil {
-			_ = json.Unmarshal(raw, &out)
+		if err := encodeDetails(en.details, out); err != nil {
+			slog.WarnContext(ctx, "User error details not sent",
+				slog.String("type", en.typename), slog.String("error", err.Error()))
+			out = map[string]any{}
 		}
 		for _, key := range reservedKeys {
 			delete(out, key)
@@ -174,6 +205,15 @@ func (en entry) render(root usererror.Path) map[string]any {
 	out["code"] = en.code
 	out["message"] = en.message
 	return out
+}
+
+// encodeDetails writes d's JSON fields into out.
+func encodeDetails(d usererror.Details, out map[string]any) error {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &out)
 }
 
 // isRootMutationField reports whether ctx is a root field of a mutation. A

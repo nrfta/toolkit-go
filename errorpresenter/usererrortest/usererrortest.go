@@ -25,8 +25,6 @@ import (
 
 const userErrorInterface = "UserError"
 
-var reservedKeys = map[string]bool{"__typename": true, "field": true, "code": true, "message": true}
-
 // CheckUserErrors checks every extensions.userErrors entry of resp against
 // the schema type its __typename names: the type implements UserError, every
 // key is a field of it, every non-null field is present and not null, and
@@ -84,7 +82,7 @@ func checkEntry(schema *ast.Schema, entry map[string]any) []string {
 			continue
 		}
 		if p := checkValue(schema, field.Type, entry[key]); p != "" {
-			problems = append(problems, fmt.Sprintf("%s.%s: %s", name, key, quoteField(key, p)))
+			problems = append(problems, fmt.Sprintf("%s.%s: %q %s", name, key, key, p))
 		}
 	}
 	for _, field := range def.Fields {
@@ -96,10 +94,6 @@ func checkEntry(schema *ast.Schema, entry map[string]any) []string {
 		}
 	}
 	return problems
-}
-
-func quoteField(key, problem string) string {
-	return fmt.Sprintf("%q %s", key, problem)
 }
 
 // checkValue checks a JSON-decoded value against a GraphQL type, returning a
@@ -142,7 +136,7 @@ func checkValue(schema *ast.Schema, t *ast.Type, v any) string {
 		if _, ok := v.(bool); !ok {
 			return fmt.Sprintf("should be a boolean, got %T", v)
 		}
-	case "DateTime", "Time":
+	case "DateTime", "Time": // the names services give their time scalar
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Sprintf("should be an RFC 3339 string, got %T", v)
@@ -210,7 +204,7 @@ func CheckDetails(schema *ast.Schema, details ...usererror.Details) error {
 			continue
 		}
 		for _, key := range jsonKeys(reflect.TypeOf(d)) {
-			if reservedKeys[key] {
+			if errorpresenter.IsReservedKey(key) {
 				problems = append(problems, fmt.Sprintf("%T has reserved key %q", d, key))
 				continue
 			}
@@ -262,7 +256,8 @@ func jsonKeys(t reflect.Type) []string {
 }
 
 // CheckSharedSDL checks that the schema's UserError and BasicUserError match
-// errorpresenter.SDL, so a service's copy can't drift.
+// errorpresenter.SDL (kind, interfaces, directives such as @shareable, and
+// field types), so a service's copy can't drift.
 func CheckSharedSDL(schema *ast.Schema) error {
 	doc, err := parser.ParseSchema(&ast.Source{Name: "user_errors.graphqls", Input: errorpresenter.SDL})
 	if err != nil {
@@ -282,6 +277,11 @@ func CheckSharedSDL(schema *ast.Schema) error {
 		for _, iface := range want.Interfaces {
 			if !implements(got, iface) {
 				problems = append(problems, fmt.Sprintf("%s does not implement %s", want.Name, iface))
+			}
+		}
+		for _, dir := range want.Directives {
+			if got.Directives.ForName(dir.Name) == nil {
+				problems = append(problems, fmt.Sprintf("%s is missing @%s", want.Name, dir.Name))
 			}
 		}
 		if g, w := fieldSignatures(got), fieldSignatures(want); g != w {

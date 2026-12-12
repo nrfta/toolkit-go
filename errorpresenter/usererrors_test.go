@@ -2,6 +2,7 @@ package errorpresenter_test
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -33,6 +34,18 @@ type bareProvider struct{ errs []*usererror.Error }
 
 func (e *bareProvider) Error() string                  { return "bare" }
 func (e *bareProvider) UserErrors() []*usererror.Error { return e.errs }
+
+// unencodable can't be JSON-encoded.
+type unencodable struct {
+	Ch chan int `json:"ch"`
+}
+
+func (unencodable) UserErrorType() string { return "SubmitOrderUserError" }
+
+// codedAction is a Locator that also sets the top-level code.
+type codedAction struct{ actionError }
+
+func (codedAction) UserErrorCode() string { return "ACTION_REJECTED" }
 
 type actionError struct {
 	index  int
@@ -221,6 +234,18 @@ var _ = Describe("New, for user errors", func() {
 			Expect(observed).To(BeEmpty())
 		})
 
+		It("lets its own Coder set the top-level code", func() {
+			resp := present(applyCtx(), &codedAction{actionError{index: 0, err: errors.NotFound.New("x")}})
+			Expect(resp.Extensions["code"]).To(Equal("ACTION_REJECTED"))
+			Expect(userErrors(resp)[0]["code"]).To(Equal("NOT_FOUND"))
+		})
+
+		It("is converted in a query too, like every usererror type", func() {
+			resp := present(query, &actionError{index: 1, err: errors.NotFound.New("x")})
+			Expect(resp.Extensions["code"]).To(Equal("NOT_FOUND"))
+			Expect(userErrors(resp)[0]["field"]).To(Equal([]string{"input", "actions", "1"}))
+		})
+
 		It("passes a permission error to the base presenter", func() {
 			resp := present(applyCtx(), &actionError{index: 1, err: errors.PermissionDenied.New("x")})
 			Expect(resp.Extensions).To(Equal(map[string]any{"code": "PERMISSION_DENIED"}))
@@ -249,6 +274,14 @@ var _ = Describe("New, for user errors", func() {
 			Expect(userErrors(resp)[0]).To(HaveKeyWithValue("field", BeNil()))
 		})
 
+		It("treats sql.ErrNoRows as NOT_FOUND, as the base presenter does", func() {
+			resp := present(mutation, sql.ErrNoRows)
+			Expect(resp.Extensions["code"]).To(Equal("NOT_FOUND"))
+			Expect(resp.Message).To(Equal("Record Not Found"))
+			Expect(userErrors(resp)[0]["code"]).To(Equal("NOT_FOUND"))
+			Expect(rep.reported()).To(BeEmpty())
+		})
+
 		It("keeps the base response on a query", func() {
 			resp := present(query, errors.NotFound.New("x"))
 			Expect(resp.Extensions).To(Equal(map[string]any{"code": "NOT_FOUND"}))
@@ -270,6 +303,24 @@ var _ = Describe("New, for user errors", func() {
 			Entry("permission denied", errors.PermissionDenied.New("x"), "PERMISSION_DENIED"),
 			Entry("unknown", errors.Unknown.New("x"), "UNKNOWN"),
 		)
+	})
+
+	Describe("details that can't be sent", func() {
+		It("treats a nil details pointer as no details", func() {
+			var details *submissionDetails
+			resp := present(mutation, &usererror.Error{Message: "Bad.", Details: details})
+			Expect(userErrors(resp)[0]["__typename"]).To(Equal("BasicUserError"))
+		})
+
+		It("sends the entry without details it can't encode", func() {
+			resp := present(mutation, &usererror.Error{Code: "A", Message: "Bad.", Details: unencodable{}})
+			Expect(userErrors(resp)).To(Equal([]map[string]any{{
+				"__typename": "SubmitOrderUserError",
+				"field":      []string{"input"},
+				"code":       "A",
+				"message":    "Bad.",
+			}}))
+		})
 	})
 
 	Describe("an error passed without gqlgen's wrapping", func() {

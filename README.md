@@ -16,6 +16,8 @@ Add the module to your `go.mod` and import the packages you need.
 
 **Dependencies:**
 - [`github.com/sosodev/duration`](https://github.com/sosodev/duration) - ISO 8601 duration parsing (used by Date/NullableDate comparators)
+- [`github.com/99designs/gqlgen`](https://github.com/99designs/gqlgen) and [`github.com/vektah/gqlparser/v2`](https://github.com/vektah/gqlparser) - the error presenter and its test checks (`errorpresenter`); `usererror` doesn't use them
+- [`github.com/nrfta/go-log`](https://github.com/nrfta/go-log) - logging internal errors (`errorpresenter`)
 
 ## Packages
 
@@ -567,11 +569,12 @@ srv.SetRecoverFunc(errorpresenter.Recover())
 }
 ```
 
-- **Which errors:** a `usererror` type in any field, and a user-facing go-errors error on a root `Mutation` field. Everything else, including nested payload fields and queries that fail with a go-errors error, keeps the old response.
-- **`field`:** `["input", ...path]` when the field has an `input` argument, else just the path; `null` when both are empty.
-- **Top-level code:** `Coder`, else `INVALID_ARGUMENT` for `usererror` types, else the go-errors code's name.
+- **Which errors:** a `usererror` type (a `Locator` included) in any field, and a user-facing go-errors error, or `sql.ErrNoRows`, on a root `Mutation` field. Everything else, including nested payload fields and queries that fail with a go-errors error, keeps the old response.
+- **`field`:** `["input", ...path]` when the field's schema declares an `input` argument, else just the path; `null` when both are empty.
+- **Top-level code:** the deciding error's `Coder` (a `Locator`'s own included), else the wrapped error's code for a `Locator`, else `INVALID_ARGUMENT` for `usererror` types, else the go-errors code's name.
 - **Top-level message:** the error's own `DisplayMessage()`; a `List` joins messages with `"; "`.
 - **Observers:** user errors are neither logged nor reported to APM; count or log them with `WithObserver`.
+- **Details** that can't be encoded as a JSON object are left out of the entry and logged as a warning; a nil `Details` pointer counts as no details.
 
 **Schema.** Copy [`errorpresenter/user_errors.graphqls`](errorpresenter/user_errors.graphqls) into your schema, as with the comparators. It declares the `UserError` interface and a `@shareable` `BasicUserError`, so import Federation's `@shareable`. Declare a type implementing `UserError` for each `Details` you send.
 

@@ -45,9 +45,9 @@ func presentBase(ctx context.Context, e error, report ReporterFunc) *gqlerror.Er
 	var custom error
 	var gqlErr *gqlerror.Error
 	if stderrors.As(e, &gqlErr) {
-		custom = coded(gqlErr.Unwrap())
+		custom = codedError(gqlErr.Unwrap())
 	} else {
-		custom = coded(resp)
+		custom = codedError(resp)
 	}
 	if custom == nil {
 		return resp
@@ -59,8 +59,10 @@ func presentBase(ctx context.Context, e error, report ReporterFunc) *gqlerror.Er
 	return resp
 }
 
-// coded returns the error whose go-errors code and display message are sent.
-func coded(err error) error {
+// codedError returns the error whose go-errors code and display message the
+// base presenter sends: sql.ErrNoRows becomes NOT_FOUND, and an internal
+// error gqlgen wrapped is unwrapped once.
+func codedError(err error) error {
 	if err == sql.ErrNoRows {
 		return errors.WithDisplayMessage(
 			errors.NotFound.Wrap(err, "record not found"),

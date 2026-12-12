@@ -82,9 +82,13 @@ func (l *List) ErrOrNil() error {
 }
 
 // Error joins the messages with "; ".
-func (l *List) Error() string {
-	messages := make([]string, len(l.Errs))
-	for i, e := range l.Errs {
+func (l *List) Error() string { return JoinMessages(l.Errs) }
+
+// JoinMessages joins errors' messages with "; ", the one way several user
+// errors are shown as one message.
+func JoinMessages(errs []*Error) string {
+	messages := make([]string, len(errs))
+	for i, e := range errs {
 		messages[i] = e.Message
 	}
 	return strings.Join(messages, "; ")
@@ -134,6 +138,7 @@ type Coder interface {
 // internal.
 func Find(err error) (error, bool) {
 	for e := err; e != nil; e = stderrors.Unwrap(e) {
+		// Keep in step with errorpresenter's convert, which handles each.
 		switch e.(type) {
 		case Locator, Provider, *List, *Error:
 			return e, true

@@ -1,8 +1,12 @@
 package errorpresenter_test
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	stderrors "errors"
+	"log/slog"
+	"runtime"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/neighborly/go-errors"
@@ -69,6 +73,65 @@ var _ = Describe("New, for errors that are not user errors", func() {
 		Expect(resp.Extensions).To(Equal(map[string]any{"code": "NOT_FOUND"}))
 	})
 })
+
+var _ = Describe("New, passing errors through", func() {
+	It("leaves a failed type assertion to gqlgen's default presenter", func() {
+		assertionErr := func() (err error) {
+			defer func() { err = recover().(*runtime.TypeAssertionError) }()
+			var v any = 1
+			_ = v.(string)
+			return nil
+		}()
+		ctx := fieldCtx(nil, "Query", "order")
+		resp := errorpresenter.New(nil)(ctx, assertionErr)
+		Expect(resp.Extensions).To(BeNil())
+		Expect(resp.Message).To(Equal(assertionErr.Error()))
+	})
+})
+
+var _ = Describe("New, logging", func() {
+	var logs *bytes.Buffer
+
+	BeforeEach(func() {
+		logs = &bytes.Buffer{}
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+		DeferCleanup(func() { slog.SetDefault(previous) })
+	})
+
+	It("logs internal errors", func() {
+		likeGqlgen(errorpresenter.New(nil))(fieldCtx(nil, "Query", "order"), errors.New("db down"))
+		Expect(logs.String()).To(ContainSubstring("Internal Error Occurred"))
+		Expect(logs.String()).To(ContainSubstring("db down"))
+	})
+
+	It("does not log other errors", func() {
+		present := likeGqlgen(errorpresenter.New(nil))
+		present(fieldCtx(nil, "Query", "order"), errors.NotFound.New("x"))
+		present(fieldCtx(nil, "Mutation", "addOrderItem", "input"), errors.NotFound.New("x"))
+		Expect(logs.String()).To(BeEmpty())
+	})
+
+	It("needs no request logger in the context", func() {
+		Expect(func() {
+			errorpresenter.New(nil)(context.Background(), errors.New("db down"))
+		}).NotTo(Panic())
+	})
+})
+
+var _ = DescribeTable("CodeName",
+	func(code errors.ErrorCode, name string) {
+		Expect(errorpresenter.CodeName(code)).To(Equal(name))
+	},
+	Entry("internal", errors.InternalError, "INTERNAL_ERROR"),
+	Entry("not found", errors.NotFound, "NOT_FOUND"),
+	Entry("invalid argument", errors.InvalidArgument, "INVALID_ARGUMENT"),
+	Entry("unauthenticated", errors.Unauthenticated, "UNAUTHENTICATED"),
+	Entry("permission denied", errors.PermissionDenied, "PERMISSION_DENIED"),
+	Entry("unprocessable content", errors.UnprocessableContent, "UNPROCESSABLE_CONTENT"),
+	Entry("unknown", errors.Unknown, "UNKNOWN"),
+	Entry("a domain code, as written", errors.ErrorCode("LOCATION_NOT_ASSIGNED"), "LOCATION_NOT_ASSIGNED"),
+)
 
 var _ = Describe("Recover", func() {
 	It("turns a panic value into an internal error", func() {
