@@ -130,19 +130,28 @@ type Coder interface {
 	UserErrorCode() string
 }
 
-// Find walks err's chain from the outside in, one Unwrap at a time, and
-// returns the first Locator or Provider (*Error and *List included). It never
-// looks inside an Error's Cause, and does not search multi-errors other than
-// List.
+// Find walks err's chain from the outside in and returns the first Locator
+// or Provider (*Error and *List included). It never looks inside an Error's
+// Cause. It searches a multi-error (Unwrap() []error, such as errors.Join)
+// branch by branch, depth first, as errors.As does, so the first branch
+// holding a user error decides: a store that joins a failed rollback to the
+// action's error still sends the action's user error.
 //
 // A go-errors wrap does not hide a user error: go-errors gives every wrap
 // of an uncoded error InternalError, so it cannot mark a wrap as deliberately
 // internal.
 func Find(err error) (error, bool) {
 	for e := err; e != nil; e = stderrors.Unwrap(e) {
-		switch e.(type) {
+		switch t := e.(type) {
 		case Locator, Provider:
 			return e, true
+		case interface{ Unwrap() []error }:
+			for _, branch := range t.Unwrap() {
+				if found, ok := Find(branch); ok {
+					return found, true
+				}
+			}
+			return nil, false
 		}
 	}
 	return nil, false

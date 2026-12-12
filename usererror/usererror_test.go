@@ -145,6 +145,27 @@ var _ = Describe("Find", func() {
 		Expect(found).To(BeIdenticalTo(outer))
 	})
 
+	It("finds an Error in an errors.Join branch", func() {
+		inner := &usererror.Error{Message: "Pick a variant."}
+		joined := stderrors.Join(fmt.Errorf("adding item: %w", inner), stderrors.New("rollback failed"))
+		found, ok := usererror.Find(fmt.Errorf("applying: %w", joined))
+		Expect(ok).To(BeTrue())
+		Expect(found).To(BeIdenticalTo(inner))
+	})
+
+	It("returns the first branch's user error, as errors.As does", func() {
+		first := &usererror.Error{Message: "first"}
+		second := &usererror.Error{Message: "second"}
+		found, ok := usererror.Find(stderrors.Join(stderrors.New("plain"), first, second))
+		Expect(ok).To(BeTrue())
+		Expect(found).To(BeIdenticalTo(first))
+	})
+
+	It("finds nothing in a join without a user error", func() {
+		_, ok := usererror.Find(stderrors.Join(stderrors.New("a"), errors.NotFound.New("b")))
+		Expect(ok).To(BeFalse())
+	})
+
 	It("finds a List and a Provider", func() {
 		var list usererror.List
 		list.Append(&usererror.Error{Message: "a"})

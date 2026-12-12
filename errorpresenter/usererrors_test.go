@@ -3,6 +3,7 @@ package errorpresenter_test
 import (
 	"context"
 	"database/sql"
+	stderrors "errors"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -222,6 +223,18 @@ var _ = Describe("New, for user errors", func() {
 				"code":       "NOT_FOUND",
 				"message":    "That item is gone.",
 			}}))
+		})
+
+		It("is found in an errors.Join, as a failed rollback adds one", func() {
+			located := &actionError{index: 2, action: "updateItemQuantity", err: &usererror.Error{
+				Code: "QUANTITY_TOO_LOW", Message: "Quantity must be at least 1.", Path: usererror.Field("quantity"),
+			}}
+			resp := present(applyCtx(), stderrors.Join(located, stderrors.New("rollback failed")))
+			Expect(resp.Extensions["code"]).To(Equal("INVALID_ARGUMENT"))
+			Expect(resp.Message).To(Equal("Quantity must be at least 1."))
+			Expect(userErrors(resp)[0]["field"]).To(Equal(
+				[]string{"input", "actions", "2", "updateItemQuantity", "quantity"}))
+			Expect(rep.errs).To(BeEmpty())
 		})
 
 		It("sends what the single mutation sends", func() {
