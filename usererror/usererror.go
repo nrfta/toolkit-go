@@ -5,6 +5,7 @@ package usererror
 
 import (
 	stderrors "errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,9 +27,7 @@ func Field(names ...string) Path {
 
 // Field returns a copy of p followed by names.
 func (p Path) Field(names ...string) Path {
-	out := make(Path, 0, len(p)+len(names))
-	out = append(out, p...)
-	return append(out, names...)
+	return slices.Concat(p, names)
 }
 
 // Index returns a copy of p followed by the list index i.
@@ -63,6 +62,9 @@ func (e *Error) Error() string          { return e.Message }
 func (e *Error) Unwrap() error          { return e.Cause }
 func (e *Error) DisplayMessage() string { return e.Message }
 
+// UserErrors makes an Error a Provider of itself.
+func (e *Error) UserErrors() []*Error { return []*Error{e} }
+
 // List is several Errors from one operation.
 type List struct {
 	Errs []*Error
@@ -82,17 +84,16 @@ func (l *List) ErrOrNil() error {
 }
 
 // Error joins the messages with "; ".
-func (l *List) Error() string { return JoinMessages(l.Errs) }
-
-// JoinMessages joins errors' messages with "; ", the one way several user
-// errors are shown as one message.
-func JoinMessages(errs []*Error) string {
-	messages := make([]string, len(errs))
-	for i, e := range errs {
+func (l *List) Error() string {
+	messages := make([]string, len(l.Errs))
+	for i, e := range l.Errs {
 		messages[i] = e.Message
 	}
 	return strings.Join(messages, "; ")
 }
+
+// UserErrors makes a List a Provider of its errors.
+func (l *List) UserErrors() []*Error { return l.Errs }
 
 // DisplayMessage is the same as Error.
 func (l *List) DisplayMessage() string { return l.Error() }
@@ -106,9 +107,9 @@ func (l *List) Unwrap() []error {
 	return errs
 }
 
-// Provider is a domain error that reports itself as user errors, keeping its
-// own Error() for logs. Its DisplayMessage(), when it has one, is the
-// top-level message.
+// Provider is an error that reports itself as user errors. *Error and *List
+// are Providers; a domain error implements it to keep its own Error() for
+// logs. Its DisplayMessage(), when it has one, is the top-level message.
 type Provider interface {
 	error
 	UserErrors() []*Error
@@ -130,33 +131,32 @@ type Coder interface {
 }
 
 // Find walks err's chain from the outside in, one Unwrap at a time, and
-// returns the first Locator, Provider, *List or *Error. It never looks inside
-// an Error's Cause, and does not search multi-errors other than List.
+// returns the first Locator or Provider (*Error and *List included). It never
+// looks inside an Error's Cause, and does not search multi-errors other than
+// List.
 //
 // A go-errors wrap does not hide a user error: go-errors gives every wrap
 // of an uncoded error InternalError, so it cannot mark a wrap as deliberately
 // internal.
 func Find(err error) (error, bool) {
 	for e := err; e != nil; e = stderrors.Unwrap(e) {
-		// Keep in step with errorpresenter's convert, which handles each.
 		switch e.(type) {
-		case Locator, Provider, *List, *Error:
+		case Locator, Provider:
 			return e, true
 		}
 	}
 	return nil, false
 }
 
-// userFacingCodes are the go-errors built-in codes a user can fix. Codes
-// go-errors doesn't define are a service's domain codes, and are user-facing.
-var userFacingCodes = map[errors.ErrorCode]bool{
-	errors.NotFound:             true,
-	errors.InvalidArgument:      true,
-	errors.UnprocessableContent: true,
-	errors.InternalError:        false,
-	errors.Unauthenticated:      false,
-	errors.PermissionDenied:     false,
-	errors.Unknown:              false,
+// notUserFacingCodes are the go-errors built-in codes a user can't fix. The
+// rest of go-errors' codes (NotFound, InvalidArgument, UnprocessableContent),
+// and codes it doesn't define, which are a service's domain codes, are
+// user-facing.
+var notUserFacingCodes = map[errors.ErrorCode]bool{
+	errors.InternalError:    true,
+	errors.Unauthenticated:  true,
+	errors.PermissionDenied: true,
+	errors.Unknown:          true,
 }
 
 // IsUserFacing reports whether err is one the user can fix: its chain holds a
@@ -178,8 +178,5 @@ func IsUserFacing(err error) bool {
 
 // IsUserFacingCode reports whether a go-errors code is one the user can fix.
 func IsUserFacingCode(code errors.ErrorCode) bool {
-	if facing, builtIn := userFacingCodes[code]; builtIn {
-		return facing
-	}
-	return true
+	return !notUserFacingCodes[code]
 }

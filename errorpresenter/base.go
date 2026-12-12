@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"log/slog"
-	"runtime"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/neighborly/go-errors"
@@ -33,25 +32,38 @@ func CodeName(code errors.ErrorCode) string {
 	return string(code)
 }
 
-// presentBase is go-gqlgen-helpers' ConfigureErrorPresenterFunc: the response
-// for an error that is not a user error.
-func presentBase(ctx context.Context, e error, report ReporterFunc) *gqlerror.Error {
-	if _, ok := e.(*runtime.TypeAssertionError); ok {
-		return graphql.DefaultErrorPresenter(ctx, e)
-	}
-
-	resp := graphql.DefaultErrorPresenter(ctx, e)
-
-	var custom error
+// resolverError is the error a resolver returned: the one inside gqlgen's
+// *gqlerror.Error, which is nil for an error gqlgen raised itself.
+func resolverError(e error) error {
 	var gqlErr *gqlerror.Error
 	if stderrors.As(e, &gqlErr) {
-		custom = codedError(gqlErr.Unwrap())
-	} else {
-		custom = codedError(resp)
+		return gqlErr.Unwrap()
 	}
-	if custom == nil {
+	return e
+}
+
+// normalize maps sql.ErrNoRows to NOT_FOUND, for both the user error and the
+// base response.
+func normalize(err error) error {
+	if err == sql.ErrNoRows {
+		return errors.WithDisplayMessage(
+			errors.NotFound.Wrap(err, "record not found"),
+			"Record Not Found",
+		)
+	}
+	return err
+}
+
+// presentBase is go-gqlgen-helpers' ConfigureErrorPresenterFunc: the response
+// for an error that is not a user error. e is what gqlgen passed; err is the
+// normalized resolver error, nil when gqlgen raised e itself.
+func presentBase(ctx context.Context, e, err error, report ReporterFunc) *gqlerror.Error {
+	resp := graphql.DefaultErrorPresenter(ctx, e)
+	if err == nil {
 		return resp
 	}
+
+	custom := codedError(err)
 	reportInternal(ctx, custom, report)
 
 	resp.Message = errors.DisplayMessage(custom)
@@ -60,21 +72,13 @@ func presentBase(ctx context.Context, e error, report ReporterFunc) *gqlerror.Er
 }
 
 // codedError returns the error whose go-errors code and display message the
-// base presenter sends: sql.ErrNoRows becomes NOT_FOUND, and an internal
-// error gqlgen wrapped is unwrapped once.
+// base presenter sends: an internal error is unwrapped once, for gqlgen's
+// entity resolver, which wraps the original error.
 func codedError(err error) error {
-	if err == sql.ErrNoRows {
-		return errors.WithDisplayMessage(
-			errors.NotFound.Wrap(err, "record not found"),
-			"Record Not Found",
-		)
-	}
-
 	if errors.Code(err) != errors.InternalError {
 		return err
 	}
 
-	// gqlgen's entity resolver wraps the original error.
 	if unwrapped := stderrors.Unwrap(err); unwrapped != nil {
 		return unwrapped
 	}

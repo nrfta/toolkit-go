@@ -6,10 +6,12 @@ package usererrortest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +74,7 @@ func checkEntry(schema *ast.Schema, entry map[string]any) []string {
 	}
 
 	var problems []string
-	for _, key := range sortedKeys(entry) {
+	for _, key := range slices.Sorted(maps.Keys(entry)) {
 		if key == "__typename" {
 			continue
 		}
@@ -82,7 +84,7 @@ func checkEntry(schema *ast.Schema, entry map[string]any) []string {
 			continue
 		}
 		if p := checkValue(schema, field.Type, entry[key]); p != "" {
-			problems = append(problems, fmt.Sprintf("%s.%s: %q %s", name, key, key, p))
+			problems = append(problems, fmt.Sprintf("%s field %q %s", name, key, p))
 		}
 	}
 	for _, field := range def.Fields {
@@ -299,7 +301,7 @@ func fieldSignatures(def *ast.Definition) string {
 		}
 		sigs = append(sigs, f.Name+": "+f.Type.String())
 	}
-	sort.Strings(sigs)
+	slices.Sort(sigs)
 	return strings.Join(sigs, ", ")
 }
 
@@ -332,7 +334,7 @@ func (r *Recorder) Observer() errorpresenter.ObserverFunc {
 func (r *Recorder) Failures() []error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]error(nil), r.failures...)
+	return slices.Clone(r.failures)
 }
 
 // Reset forgets the failures seen so far.
@@ -343,26 +345,12 @@ func (r *Recorder) Reset() {
 }
 
 func implements(def *ast.Definition, iface string) bool {
-	for _, name := range def.Interfaces {
-		if name == iface {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Contains(def.Interfaces, iface)
 }
 
 func joined(problems []string) error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s", strings.Join(problems, "\n"))
+	return errors.New(strings.Join(problems, "\n"))
 }

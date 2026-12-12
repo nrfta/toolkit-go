@@ -2,7 +2,6 @@ package errorpresenter_test
 
 import (
 	"context"
-	"sync"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -43,19 +42,8 @@ func likeGqlgen(present graphql.ErrorPresenterFunc) graphql.ErrorPresenterFunc {
 }
 
 // reporter records what the presenter reports.
-type reporter struct {
-	mu   sync.Mutex
-	errs []error
-}
+type reporter struct{ errs []error }
 
-func (r *reporter) report(_ context.Context, err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.errs = append(r.errs, err)
-}
+func (r *reporter) report(_ context.Context, err error) { r.errs = append(r.errs, err) }
 
-func (r *reporter) reported() []error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]error(nil), r.errs...)
-}
+func (r *reporter) reported() []error { return r.errs }

@@ -39,6 +39,8 @@ var _ usererror.Provider = (*provider)(nil)
 var _ usererror.Coder = (*provider)(nil)
 var _ usererror.Locator = (*locator)(nil)
 var _ usererror.Details = submissionDetails{}
+var _ usererror.Provider = (*usererror.Error)(nil)
+var _ usererror.Provider = (*usererror.List)(nil)
 
 var _ = Describe("Path", func() {
 	It("builds a path from field names", func() {
@@ -62,6 +64,11 @@ var _ = Describe("Path", func() {
 })
 
 var _ = Describe("Error", func() {
+	It("provides itself as its one user error", func() {
+		err := &usererror.Error{Message: "Bad."}
+		Expect(err.UserErrors()).To(Equal([]*usererror.Error{err}))
+	})
+
 	It("shows its message and keeps its cause for errors.Is and errors.As", func() {
 		cause := errors.NotFound.New("variant v1 not found")
 		err := &usererror.Error{Code: "UNKNOWN_VARIANT", Message: "Pick a variant.", Cause: cause}
@@ -208,10 +215,3 @@ var _ = DescribeTable("IsUserFacingCode",
 	Entry("PermissionDenied", errors.PermissionDenied, false),
 	Entry("Unknown", errors.Unknown, false),
 )
-
-var _ = Describe("JoinMessages", func() {
-	It("joins messages with a semicolon", func() {
-		Expect(usererror.JoinMessages([]*usererror.Error{{Message: "A."}, {Message: "B."}})).To(Equal("A.; B."))
-		Expect(usererror.JoinMessages(nil)).To(Equal(""))
-	})
-})

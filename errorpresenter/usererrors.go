@@ -2,11 +2,10 @@ package errorpresenter
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	stderrors "errors"
 	"log/slog"
 	"reflect"
+	"slices"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/neighborly/go-errors"
@@ -15,14 +14,12 @@ import (
 	"github.com/nrfta/toolkit-go/usererror"
 )
 
-const (
-	// BasicUserErrorType is the __typename of an entry without details.
-	BasicUserErrorType = "BasicUserError"
+// BasicUserErrorType is the __typename of an entry without details.
+const BasicUserErrorType = "BasicUserError"
 
-	// defaultTopLevelCode is the top-level code of a usererror type whose
-	// error doesn't set one with usererror.Coder.
-	defaultTopLevelCode = "INVALID_ARGUMENT"
-)
+// defaultTopLevelCode is the top-level code of a usererror type whose error
+// doesn't set one with usererror.Coder.
+var defaultTopLevelCode = CodeName(errors.InvalidArgument)
 
 // reservedKeys are the entry keys a Details value can't set.
 var reservedKeys = []string{"__typename", "field", "code", "message"}
@@ -30,12 +27,7 @@ var reservedKeys = []string{"__typename", "field", "code", "message"}
 // IsReservedKey reports whether key is one of an entry's own keys, which a
 // usererror.Details value can't set.
 func IsReservedKey(key string) bool {
-	for _, k := range reservedKeys {
-		if k == key {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(reservedKeys, key)
 }
 
 // userErrorResponse is a user error's top-level code and message and its
@@ -54,22 +46,10 @@ type entry struct {
 	details  usererror.Details
 }
 
-// presentUserError returns the response for a user error, or nil when e is
-// not one and the base presenter decides.
-func presentUserError(ctx context.Context, e error) *gqlerror.Error {
-	err := e
-	var gqlErr *gqlerror.Error
-	if stderrors.As(e, &gqlErr) {
-		if inner := gqlErr.Unwrap(); inner != nil {
-			err = inner
-		}
-	}
-
-	// The base presenter sends a raw sql.ErrNoRows as NOT_FOUND; do the same.
-	if err == sql.ErrNoRows {
-		err = codedError(err)
-	}
-
+// presentUserError returns the response for a user error, or nil when err is
+// not one and the base presenter decides. e is what gqlgen passed; err is the
+// normalized resolver error.
+func presentUserError(ctx context.Context, e, err error) *gqlerror.Error {
 	if !usererror.IsUserFacing(err) {
 		return nil
 	}
@@ -96,8 +76,8 @@ func presentUserError(ctx context.Context, e error) *gqlerror.Error {
 }
 
 // convert turns a user-facing error into a code, a message and entries. The
-// node usererror.Find returns decides; without one, err is a plain go-errors
-// error. The switch handles each type Find returns, so keep the two in step.
+// node usererror.Find returns, a Locator or a Provider, decides; without one,
+// err is a plain go-errors error.
 func convert(err error) userErrorResponse {
 	node, ok := usererror.Find(err)
 	if !ok {
@@ -124,13 +104,6 @@ func convert(err error) userErrorResponse {
 		for _, ue := range errs {
 			c.entries = append(c.entries, fromError(ue))
 		}
-	case *usererror.List:
-		c = userErrorResponse{code: defaultTopLevelCode, message: n.DisplayMessage()}
-		for _, ue := range n.Errs {
-			c.entries = append(c.entries, fromError(ue))
-		}
-	case *usererror.Error:
-		c = userErrorResponse{code: defaultTopLevelCode, message: n.Message, entries: []entry{fromError(n)}}
 	}
 
 	if coder, ok := node.(usererror.Coder); ok {
@@ -176,7 +149,7 @@ func displayMessage(p usererror.Provider, errs []*usererror.Error) string {
 	if dm, ok := p.(interface{ DisplayMessage() string }); ok {
 		return dm.DisplayMessage()
 	}
-	return usererror.JoinMessages(errs)
+	return (&usererror.List{Errs: errs}).Error()
 }
 
 // render builds the wire entry. Details keys come first, so the entry's own

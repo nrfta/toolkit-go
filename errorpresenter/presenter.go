@@ -6,6 +6,7 @@ package errorpresenter
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
@@ -40,12 +41,17 @@ func New(report ReporterFunc, opts ...Option) graphql.ErrorPresenterFunc {
 	}
 
 	return func(ctx context.Context, e error) *gqlerror.Error {
-		if resp := presentUserError(ctx, e); resp != nil {
+		if _, ok := e.(*runtime.TypeAssertionError); ok {
+			return graphql.DefaultErrorPresenter(ctx, e)
+		}
+
+		err := normalize(resolverError(e))
+		if resp := presentUserError(ctx, e, err); resp != nil {
 			for _, observe := range cfg.observers {
 				observe(ctx, e, resp)
 			}
 			return resp
 		}
-		return presentBase(ctx, e, report)
+		return presentBase(ctx, e, err, report)
 	}
 }
