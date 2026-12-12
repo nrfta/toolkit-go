@@ -16,8 +16,8 @@ Add the module to your `go.mod` and import the packages you need.
 
 **Dependencies:**
 - [`github.com/sosodev/duration`](https://github.com/sosodev/duration) - ISO 8601 duration parsing (used by Date/NullableDate comparators)
-- [`github.com/99designs/gqlgen`](https://github.com/99designs/gqlgen) and [`github.com/vektah/gqlparser/v2`](https://github.com/vektah/gqlparser) - the error presenter and its test checks (`errorpresenter`); `usererror` doesn't use them
-- [`github.com/nrfta/go-log`](https://github.com/nrfta/go-log) - logging internal errors (`errorpresenter`)
+- [`github.com/99designs/gqlgen`](https://github.com/99designs/gqlgen) and [`github.com/vektah/gqlparser/v2`](https://github.com/vektah/gqlparser) - the error presenter and its test checks (`graphql/errorpresenter`); `usererror` doesn't use them
+- [`github.com/nrfta/go-log`](https://github.com/nrfta/go-log) - logging internal errors (`graphql/errorpresenter`)
 
 ## Packages
 
@@ -544,7 +544,7 @@ return errs.ErrOrNil()
 - **`IsUserFacing`:** true for a `usererror` type (or a `Locator` around a user-facing error), and for go-errors codes `NotFound`, `InvalidArgument`, `UnprocessableContent` or a service's own code. `InternalError`, `Unauthenticated`, `PermissionDenied` and `Unknown` are never user-facing.
 - **`Find`:** the outermost `usererror` type in a chain. A go-errors wrap doesn't hide one; an `Error`'s `Cause` is never searched.
 
-### `errorpresenter`
+### `graphql/errorpresenter`
 
 The gqlgen error presenter. It replaces go-gqlgen-helpers' `errorhandling` and sends everything that isn't a user error exactly as that did. A user error becomes a top-level error whose `extensions` hold `code`, `userError: true` and `userErrors`.
 
@@ -576,9 +576,9 @@ srv.SetRecoverFunc(errorpresenter.Recover())
 - **Observers:** user errors are neither logged nor reported to APM; count or log them with `WithObserver`.
 - **Details** that can't be encoded as a JSON object are left out of the entry and logged as a warning; a nil `Details` pointer counts as no details.
 
-**Schema.** Copy [`errorpresenter/user_errors.graphqls`](errorpresenter/user_errors.graphqls) into your schema, as with the comparators. It declares the `UserError` interface and a `@shareable` `BasicUserError`, so import Federation's `@shareable`. Declare a type implementing `UserError` for each `Details` you send.
+**Schema.** Copy [`graphql/errorpresenter/user_errors.graphqls`](graphql/errorpresenter/user_errors.graphqls) into your schema, as with the comparators. It declares the `UserError` interface and a `@shareable` `BasicUserError`, so import Federation's `@shareable`. Declare a type implementing `UserError` for each `Details` you send.
 
-**Tests.** `errorpresenter/usererrortest` checks your service against its own schema:
+**Tests.** `graphql/errorpresenter/usererrortest` checks your service against its own schema:
 
 ```go
 schema := generated.NewExecutableSchema(cfg).Schema()

@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
-	"github.com/nrfta/toolkit-go/errorpresenter"
+	"github.com/nrfta/toolkit-go/graphql/errorpresenter"
 )
 
 // These specs pin what go-gqlgen-helpers' ConfigureErrorPresenterFunc did,

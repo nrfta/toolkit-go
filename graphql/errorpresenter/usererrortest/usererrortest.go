@@ -21,7 +21,7 @@ import (
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/parser"
 
-	"github.com/nrfta/toolkit-go/errorpresenter"
+	"github.com/nrfta/toolkit-go/graphql/errorpresenter"
 	"github.com/nrfta/toolkit-go/usererror"
 )
 
