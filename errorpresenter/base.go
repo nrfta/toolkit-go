@@ -35,19 +35,20 @@ func CodeName(code errors.ErrorCode) string {
 }
 
 // resolverError is the error a resolver returned: the one inside gqlgen's
-// *gqlerror.Error, which is nil for an error gqlgen raised itself. The search
-// stops at a user error, so a *gqlerror.Error in its Cause is never used.
-func resolverError(e error) error {
+// *gqlerror.Error, which is nil for an error gqlgen raised itself. wrapped
+// reports whether e came in gqlgen's wrapper. The search stops at a user
+// error, so a *gqlerror.Error in its Cause is never used.
+func resolverError(e error) (err error, wrapped bool) {
 	for x := e; x != nil; x = stderrors.Unwrap(x) {
 		switch t := x.(type) {
 		case *gqlerror.Error:
-			return t.Unwrap()
+			return t.Unwrap(), true
 		case usererror.Locator, usererror.Provider:
 			// A user error decides; its Cause is never inspected.
-			return e
+			return e, false
 		}
 	}
-	return e
+	return e, false
 }
 
 // normalize maps sql.ErrNoRows to NOT_FOUND, for both the user error and the
@@ -65,13 +66,19 @@ func normalize(err error) error {
 // presentBase is go-gqlgen-helpers' ConfigureErrorPresenterFunc: the response
 // for an error that is not a user error. e is what gqlgen passed; err is the
 // normalized resolver error, nil when gqlgen raised e itself.
-func presentBase(ctx context.Context, e, err error, report ReporterFunc) *gqlerror.Error {
+func presentBase(ctx context.Context, e, err error, wrapped bool, report ReporterFunc) *gqlerror.Error {
 	resp := graphql.DefaultErrorPresenter(ctx, e)
 	if err == nil {
 		return resp
 	}
 
-	custom := codedError(err)
+	// go-gqlgen-helpers unwrapped an internal error once. For an error without
+	// gqlgen's wrapper, that unwrap only removed the wrapper the default
+	// presenter added, so the resolver's error is kept whole.
+	custom := err
+	if wrapped {
+		custom = codedError(err)
+	}
 	reportInternal(ctx, custom, report)
 
 	resp.Message = errors.DisplayMessage(custom)
@@ -80,8 +87,9 @@ func presentBase(ctx context.Context, e, err error, report ReporterFunc) *gqlerr
 }
 
 // codedError returns the error whose go-errors code and display message the
-// base presenter sends: an internal error is unwrapped once, for gqlgen's
-// entity resolver, which wraps the original error.
+// base presenter sends for an error gqlgen wrapped: an internal error is
+// unwrapped once, for gqlgen's entity resolver, which wraps the original
+// error.
 func codedError(err error) error {
 	if errors.Code(err) != errors.InternalError {
 		return err

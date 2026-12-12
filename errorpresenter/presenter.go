@@ -45,13 +45,14 @@ func New(report ReporterFunc, opts ...Option) graphql.ErrorPresenterFunc {
 			return graphql.DefaultErrorPresenter(ctx, e)
 		}
 
-		err := normalize(resolverError(e))
+		err, wrapped := resolverError(e)
+		err = normalize(err)
 		if resp := presentUserError(ctx, e, err); resp != nil {
 			for _, observe := range cfg.observers {
 				observe(ctx, e, resp)
 			}
 			return resp
 		}
-		return presentBase(ctx, e, err, report)
+		return presentBase(ctx, e, err, wrapped, report)
 	}
 }

@@ -89,6 +89,26 @@ var _ = Describe("New, passing errors through", func() {
 	})
 })
 
+var _ = Describe("New, for an error passed without gqlgen's wrapping", func() {
+	var rep *reporter
+	BeforeEach(func() { rep = &reporter{} })
+
+	It("keeps an internal error with a cause whole", func() {
+		err := errors.WithDisplayMessage(errors.InternalError.Wrap(stderrors.New("db down"), "query failed"), "Please retry.")
+		resp := errorpresenter.New(rep.report)(fieldCtx(nil, "Query", "order"), err)
+		Expect(resp.Message).To(Equal("Please retry."))
+		Expect(resp.Extensions).To(Equal(map[string]any{"code": "INTERNAL_ERROR"}))
+		Expect(rep.reported()).To(ConsistOf(err))
+	})
+
+	It("sends sql.ErrNoRows as NOT_FOUND", func() {
+		resp := errorpresenter.New(rep.report)(fieldCtx(nil, "Query", "order"), sql.ErrNoRows)
+		Expect(resp.Message).To(Equal("Record Not Found"))
+		Expect(resp.Extensions).To(Equal(map[string]any{"code": "NOT_FOUND"}))
+		Expect(rep.reported()).To(BeEmpty())
+	})
+})
+
 var _ = Describe("New, logging", func() {
 	var logs *bytes.Buffer
 
