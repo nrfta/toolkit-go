@@ -26,11 +26,11 @@ type config struct {
 	observers []ObserverFunc
 }
 
-// WithObserver adds a function called for every user error response. User
-// errors are neither logged nor reported, so this is where a service counts
-// or logs them.
-func WithObserver(fn ObserverFunc) Option {
-	return func(c *config) { c.observers = append(c.observers, fn) }
+// WithObserver adds functions called, in order, for every user error
+// response. User errors are neither logged nor reported, so this is where a
+// service counts or logs them.
+func WithObserver(fns ...ObserverFunc) Option {
+	return func(c *config) { c.observers = append(c.observers, fns...) }
 }
 
 // New returns the error presenter. report is called for internal errors.

@@ -19,7 +19,7 @@ const BasicUserErrorType = "BasicUserError"
 
 // defaultTopLevelCode is the top-level code of a usererror type whose error
 // doesn't set one with usererror.Coder.
-var defaultTopLevelCode = CodeName(errors.InvalidArgument)
+var defaultTopLevelCode = codeName(errors.InvalidArgument)
 
 // reservedKeys are the entry keys a Details value can't set.
 var reservedKeys = []string{"__typename", "field", "code", "message"}
@@ -81,7 +81,7 @@ func presentUserError(ctx context.Context, e, err error) *gqlerror.Error {
 func convert(err error) userErrorResponse {
 	node, ok := usererror.Find(err)
 	if !ok {
-		code := CodeName(errors.Code(err))
+		code := codeName(errors.Code(err))
 		message := errors.DisplayMessage(err)
 		return userErrorResponse{
 			code:    code,
@@ -162,9 +162,6 @@ func (en entry) render(ctx context.Context, root usererror.Path) map[string]any 
 			slog.WarnContext(ctx, "User error details not sent",
 				slog.String("type", en.typename), slog.String("error", err.Error()))
 			out = map[string]any{}
-		}
-		for _, key := range reservedKeys {
-			delete(out, key)
 		}
 	}
 

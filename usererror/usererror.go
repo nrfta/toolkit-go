@@ -182,10 +182,10 @@ func IsUserFacing(err error) bool {
 		}
 		return true
 	}
-	return IsUserFacingCode(errors.Code(err))
+	return isUserFacingCode(errors.Code(err))
 }
 
-// IsUserFacingCode reports whether a go-errors code is one the user can fix.
-func IsUserFacingCode(code errors.ErrorCode) bool {
+// isUserFacingCode reports whether a go-errors code is one the user can fix.
+func isUserFacingCode(code errors.ErrorCode) bool {
 	return !notUserFacingCodes[code]
 }

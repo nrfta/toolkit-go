@@ -26,8 +26,8 @@ var codeNames = map[errors.ErrorCode]string{
 	errors.Unknown:              "UNKNOWN",
 }
 
-// CodeName is the name the presenter sends for a go-errors code.
-func CodeName(code errors.ErrorCode) string {
+// codeName is the name the presenter sends for a go-errors code.
+func codeName(code errors.ErrorCode) string {
 	if name, ok := codeNames[code]; ok {
 		return name
 	}
@@ -82,7 +82,7 @@ func presentBase(ctx context.Context, e, err error, wrapped bool, report Reporte
 	reportInternal(ctx, custom, report)
 
 	resp.Message = errors.DisplayMessage(custom)
-	resp.Extensions = map[string]any{"code": CodeName(errors.Code(custom))}
+	resp.Extensions = map[string]any{"code": codeName(errors.Code(custom))}
 	return resp
 }
 
