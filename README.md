@@ -16,6 +16,8 @@ Add the module to your `go.mod` and import the packages you need.
 
 **Dependencies:**
 - [`github.com/sosodev/duration`](https://github.com/sosodev/duration) - ISO 8601 duration parsing (used by Date/NullableDate comparators)
+- [`github.com/99designs/gqlgen`](https://github.com/99designs/gqlgen) and [`github.com/vektah/gqlparser/v2`](https://github.com/vektah/gqlparser) - the error presenter and its test checks (`graphql/errorpresenter`); `usererror` doesn't use them
+- [`github.com/nrfta/go-log`](https://github.com/nrfta/go-log) - logging internal errors (`graphql/errorpresenter`)
 
 ## Packages
 
@@ -506,6 +508,100 @@ func convertUserFilter(f any) (sqlboiler.QueryModder, error) {
 // Convert multiple filters
 mods, err := sqlboiler.Mods(filters, convertUserFilter)
 ```
+
+### `usererror`
+
+Describes failures a user can fix, with no GraphQL dependency. Domain code returns these errors; a presenter decides how they reach the client.
+
+```go
+// One failure on an input field.
+return &usererror.Error{
+    Code:    "SKU_TAKEN",        // SCREAMING_SNAKE; empty means INVALID_VALUE
+    Message: "SKU is taken.",    // shown to the user; no ids
+    Path:    usererror.Field("sku"),
+    Cause:   err,                // logs and errors.As only; never shown
+}
+
+// Several at once.
+var errs usererror.List
+errs.Append(&usererror.Error{Message: "Name is required.", Path: usererror.Field("name")})
+return errs.ErrOrNil()
+```
+
+- **Extra data:** attach a `Details` value. Its JSON fields are sent beside `field`, `code` and `message`, and `UserErrorType()` names the GraphQL type that declares them.
+
+  ```go
+  type SubmissionDetails struct {
+      LineGroupID string `json:"lineGroupId,omitempty"`
+  }
+
+  func (SubmissionDetails) UserErrorType() string { return "SubmitOrderUserError" }
+  ```
+
+- **`Provider`:** a domain error that keeps its own `Error()` for logs and reports itself as user errors through `UserErrors()`.
+- **`Locator`:** a wrapper that says where its wrapped error happened (`UserErrorPath()`), e.g. `usererror.Field("actions").Index(2)`.
+- **`Coder`:** overrides the top-level code.
+- **`IsUserFacing`:** true for a `usererror` type (or a `Locator` around a user-facing error), and for go-errors codes `NotFound`, `InvalidArgument`, `UnprocessableContent` or a service's own code. `InternalError`, `Unauthenticated`, `PermissionDenied` and `Unknown` are never user-facing.
+- **`Find`:** the outermost `usererror` type in a chain. A go-errors wrap doesn't hide one; an `Error`'s `Cause` is never searched.
+
+### `graphql/errorpresenter`
+
+The gqlgen error presenter. It replaces go-gqlgen-helpers' `errorhandling` and sends everything that isn't a user error exactly as that did. A user error becomes a top-level error whose `extensions` hold `code`, `userError: true` and `userErrors`.
+
+```go
+srv.SetErrorPresenter(errorpresenter.New(apm.ErrorReporter,
+    errorpresenter.WithObserver(logUserError), // optional
+))
+srv.SetRecoverFunc(errorpresenter.Recover())
+```
+
+```json
+{
+  "message": "SKU is taken.",
+  "path": ["createVariant"],
+  "extensions": {
+    "code": "INVALID_ARGUMENT",
+    "userError": true,
+    "userErrors": [
+      { "__typename": "BasicUserError", "field": ["input", "sku"], "code": "SKU_TAKEN", "message": "SKU is taken." }
+    ]
+  }
+}
+```
+
+- **Which errors:** a `usererror` type (a `Locator` included) in any field, and a user-facing go-errors error, or `sql.ErrNoRows`, on a root `Mutation` field. Everything else, including nested payload fields and queries that fail with a go-errors error, keeps the old response.
+- **`field`:** `["input", ...path]` when the field's schema declares an `input` argument, else just the path; `null` when both are empty.
+- **Top-level code:** the deciding error's `Coder` (a `Locator`'s own included), else the wrapped error's code for a `Locator`, else `INVALID_ARGUMENT` for `usererror` types, else the go-errors code's name.
+- **Top-level message:** the error's own `DisplayMessage()`; a `List` joins messages with `"; "`.
+- **Observers:** user errors are neither logged nor reported to APM; count or log them with `WithObserver`.
+- **Details** that can't be encoded as a JSON object are left out of the entry and logged as a warning; a nil `Details` pointer counts as no details.
+
+**Schema.** Copy [`graphql/errorpresenter/user_errors.graphqls`](graphql/errorpresenter/user_errors.graphqls) into your schema, as with the comparators. It declares the `UserError` interface and a `@shareable` `BasicUserError`, so import Federation's `@shareable`. Declare a type implementing `UserError` for each `Details` you send.
+
+**Tests.** `graphql/errorpresenter/usererrortest` checks your service against its own schema:
+
+```go
+schema := generated.NewExecutableSchema(cfg).Schema()
+
+Expect(usererrortest.CheckSharedSDL(schema)).To(Succeed())
+Expect(usererrortest.CheckDetails(schema, SubmissionDetails{})).To(Succeed())
+Expect(resp).To(usererrortest.MatchUserErrorSchema(schema))
+
+// Check every user error an integration suite sends.
+rec := usererrortest.NewRecorder(schema)
+errorpresenter.New(reporter, errorpresenter.WithObserver(rec.Observer()))
+AfterEach(func() { Expect(rec.Failures()).To(BeEmpty()); rec.Reset() })
+```
+
+**Rules for new code.**
+
+1. A failure the user can fix that names an input: a `*usererror.Error`, or several in a `usererror.List`.
+2. One that names no input: a go-errors error with a user-facing code, such as `errors.UnprocessableContent.New(...)` or a domain code.
+3. It carries more data: add a `Details` struct and declare its type in the schema.
+4. A domain error that keeps its own log form: implement `Provider`, plus `Coder` if clients branch on a different top-level code.
+5. A wrapper that says where something failed: implement `Locator`.
+6. Never build a `gqlerror` in a resolver; return the error.
+7. Send a mutation that can fail with a user error alone in its operation: a failed mutation nulls the whole response.
 
 ## Contributing
 

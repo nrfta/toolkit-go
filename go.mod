@@ -3,6 +3,7 @@ module github.com/nrfta/toolkit-go
 go 1.27.2
 
 require (
+	github.com/99designs/gqlgen v0.17.95
 	github.com/aarondl/null/v8 v8.1.3
 	github.com/aarondl/sqlboiler/v4 v4.19.7
 	github.com/aarondl/strmangle v0.0.9
@@ -11,6 +12,7 @@ require (
 	github.com/graph-gophers/dataloader/v7 v7.2.0
 	github.com/lib/pq v1.12.3
 	github.com/neighborly/go-errors v0.4.1
+	github.com/nrfta/go-log v0.14.0
 	github.com/nrfta/paging-go/v2 v2.1.2
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
@@ -18,6 +20,7 @@ require (
 	github.com/sosodev/duration v1.4.0
 	github.com/testcontainers/testcontainers-go v0.44.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.44.0
+	github.com/vektah/gqlparser/v2 v2.5.63
 	golang.org/x/exp v0.0.0-20261013213113-2ab7f3cbc5fb
 )
 
@@ -28,6 +31,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/aarondl/inflect v0.0.2 // indirect
 	github.com/aarondl/randomize v0.0.2 // indirect
+	github.com/agnivade/levenshtein v1.2.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
@@ -41,6 +45,7 @@ require (
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/ericlagergren/decimal v0.0.0-20190420051523-6335edbaa640 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
+	github.com/go-chi/chi v4.1.2+incompatible // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect

@@ -1,0 +1,30 @@
+"""
+A problem the user can fix. Sent in a GraphQL error's
+`extensions.userErrors`, never returned by a field. The mutation fails as a
+whole and every problem found is listed. Each entry carries `__typename`
+naming its type. The error's own `extensions.code` is the main reason, and
+clients may branch on it.
+"""
+interface UserError {
+  """
+  Path to the input at fault, e.g. ["input", "sku"] or
+  ["input", "actions", "2", "updateItemQuantity", "quantity"]. ["input"] when
+  the error is about the input as a whole rather than one field of it. Null
+  when the field takes no `input` argument and no path is known.
+  """
+  field: [String!]
+  """
+  Machine-readable reason, in SCREAMING_SNAKE_CASE. An open set: handle
+  codes you don't know by showing `message`.
+  """
+  code: String!
+  "What to show the user. Contains no ids."
+  message: String!
+}
+
+"The default UserError, with nothing beyond the interface."
+type BasicUserError implements UserError @shareable {
+  field: [String!]
+  code: String!
+  message: String!
+}
