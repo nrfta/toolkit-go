@@ -20,7 +20,7 @@ require (
 	github.com/sosodev/duration v1.4.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
-	github.com/vektah/gqlparser/v2 v2.5.67
+	github.com/vektah/gqlparser/v2 v2.5.64
 	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 )
 
@@ -43,7 +43,7 @@ require (
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/ericlagergren/decimal v0.0.0-20261224181204-3373183ae9bb // indirect
+	github.com/ericlagergren/decimal v0.0.0-20190420051523-6335edbaa640 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-chi/chi v4.1.2+incompatible // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
